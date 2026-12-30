@@ -1,5 +1,6 @@
 """
-将包含 JSON 转义字符的文本或C类型字符的转义文本，还原成正常可阅读的文本，并将转换结果保存到 output.txt 文件中。
+将包含 JSON 转义字符的文本还原成可读文本，并将转换结果保存到 output.txt。
+对于每行一个 JSON 对象的日志，展开能解析为 JSON 对象或数组的 payload。
 示例：
 "Hello\nWorld\t123"
 转换为
@@ -33,11 +34,40 @@ def json_value_to_text(value: str) -> str:
     return json.loads('"' + value + '"')
 
 
+def json_log_to_text(text: str) -> str:
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+
+        record = json.loads(line)
+        if not isinstance(record, dict):
+            raise ValueError(f"日志第 {index + 1} 行应为 JSON 对象")
+
+        payload = record.get("payload")
+        if isinstance(payload, str) and payload.lstrip().startswith(("{", "[")):
+            try:
+                decoded_payload = json.loads(payload)
+            except json.JSONDecodeError:
+                pass
+            else:
+                record["payload"] = decoded_payload
+
+        lines[index] = json.dumps(record, ensure_ascii=False)
+
+    return "\n".join(lines)
+
+
 def convert_file(file_path: str):
     with open(file_path, "r", encoding="utf-8") as f:
         encoded_text = f.read()
 
-    readable_text = json_value_to_text(encoded_text)
+    try:
+        readable_text = json_value_to_text(encoded_text)
+    except json.JSONDecodeError:
+        if not encoded_text.lstrip().startswith("{"):
+            raise
+        readable_text = json_log_to_text(encoded_text)
 
     print("===== 转换结果 =====")
     print(readable_text)
@@ -50,7 +80,7 @@ def convert_file(file_path: str):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("用法: python decode.py input.txt")
+        print("用法: python Unescape.py input.txt")
         sys.exit(1)
 
     convert_file(sys.argv[1])
